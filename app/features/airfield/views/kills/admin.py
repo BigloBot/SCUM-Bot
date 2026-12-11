@@ -27,7 +27,7 @@ def _entry_label(entry) -> str:
     return f"{entry['count']}x {_type_label(entry['kill_type'])} - {entry['created_at'][:16]} UTC"
 
 
-class EditKillCountModal(BaseModal, title="Correct Kill Count"):
+class EditKillCountModal(BaseModal, title="Fix Kills"):
     def __init__(self, user_id: str, report_id: int, kill_type: str, current: int):
         super().__init__()
         self.new_count = ui.TextInput(
@@ -99,7 +99,7 @@ class KillEntrySelect(ui.Select):
             discord.SelectOption(label=clip(_entry_label(e), MAX_OPTION_LABEL), value=key)
             for key, e in self.entries.items()
         ]
-        super().__init__(placeholder="Choose the report to correct...", min_values=1, max_values=1, options=options)
+        super().__init__(placeholder="Choose a report...", min_values=1, max_values=1, options=options)
 
     async def callback(self, interaction: discord.Interaction):
         entry = self.entries[self.values[0]]
@@ -109,7 +109,7 @@ class KillEntrySelect(ui.Select):
 
 class KillPilotSelect(ui.UserSelect):
     def __init__(self):
-        super().__init__(placeholder="Choose the pilot...", min_values=1, max_values=1)
+        super().__init__(placeholder="Choose a pilot...", min_values=1, max_values=1)
 
     async def callback(self, interaction: discord.Interaction):
         pilot = self.values[0]
@@ -119,7 +119,7 @@ class KillPilotSelect(ui.UserSelect):
             return
         view = BaseView(timeout=180)
         view.add_item(KillEntrySelect(str(pilot.id), entries))
-        await Responder(interaction).send(f"{pilot.mention}'s latest kill reports (active war):", view=view)
+        await Responder(interaction).send(f"Select the report to fix for {pilot.mention} (active war):", view=view)
 
 
 async def open_kill_fix(interaction: discord.Interaction):
@@ -129,4 +129,4 @@ async def open_kill_fix(interaction: discord.Interaction):
         return
     view = BaseView(timeout=180)
     view.add_item(KillPilotSelect())
-    await Responder(interaction).send("Whose kill report needs correcting?", view=view)
+    await Responder(interaction).send("Select the pilot whose kill report you want to fix:", view=view)

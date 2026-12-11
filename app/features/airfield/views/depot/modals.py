@@ -10,12 +10,11 @@ from app.features.airfield.repository import DEFAULT_STOCK_SOURCE, AirfieldRepos
 from app.features.airfield.service import format_depot_thread_title, log_depot_event
 from app.features.airfield.views.depot.flight import finish_flight
 
-class CreateDepotModal(FacilityModal, title="Create Airfield Depot"):
+class CreateDepotModal(FacilityModal, title="Create Depot"):
     noun = "depot"
     name_label = "Depot Name"
     name_placeholder = "e.g. ER-SCUM-AIR"
-    location_label = "Region / Location"
-
+    
     def is_duplicate(self, name: str) -> bool:
         return AirfieldRepository.check_duplicate(name)
 
@@ -59,7 +58,7 @@ async def log_stock_added(interaction: discord.Interaction, airfield_id: int, pl
     await refresh_controls(interaction.guild)
 
 
-class FixStockCountModal(BaseModal, title="Fix Aircraft Count"):
+class FixStockCountModal(BaseModal, title="Fix Stock"):
     def __init__(self, airfield_id: int, plane_type: str, current_count: int):
         super().__init__()
         self.airfield_id = airfield_id
@@ -81,7 +80,7 @@ class FixStockCountModal(BaseModal, title="Fix Aircraft Count"):
         count = int(raw_count)
         previous_count = AirfieldRepository.set_stock_count(self.airfield_id, self.plane_type, count)
         if previous_count is None:
-            await Responder(interaction).send("That depot is no longer active in the current war.")
+            await Responder(interaction).send("That depot no longer exists.")
             return
 
         depot = AirfieldRepository.get_depot_by_id(self.airfield_id)

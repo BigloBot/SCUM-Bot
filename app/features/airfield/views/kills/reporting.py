@@ -28,7 +28,7 @@ class KillReportModal(BaseModal, title="Report Kills"):
         self.previous_flight_id = previous_flight["id"] if previous_flight else None
 
         self.aircraft = ui.Select(
-            placeholder="Choose the aircraft you shot down...",
+            placeholder="Choose an aircraft...",
             options=[
                 discord.SelectOption(
                     label=clip(t.label, MAX_OPTION_LABEL), value=t.key, description=clip(t.description, MAX_OPTION_DESCRIPTION)
@@ -37,13 +37,13 @@ class KillReportModal(BaseModal, title="Report Kills"):
             ],
         )
         self.count = ui.Select(
-            placeholder="How many?",
+            placeholder="Choose a quantity...",
             options=[discord.SelectOption(label=str(n), default=(n == 1)) for n in range(1, MAX_KILLS_PER_REPORT + 1)],
         )
 
         note = f"Recorded against your active {active_flight['plane_type']} flight." if active_flight else None
         self.add_item(ui.Label(text="Aircraft shot down", description=note, component=self.aircraft))
-        self.add_item(ui.Label(text="How many", component=self.count))
+        self.add_item(ui.Label(text="Quantity", component=self.count))
 
         self.flight = None
         if not active_flight and previous_flight:

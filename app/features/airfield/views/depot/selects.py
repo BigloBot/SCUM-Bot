@@ -45,7 +45,7 @@ class AircraftSelect(ui.Select):
         if not options:
             options = [discord.SelectOption(label="No aircraft configured", value="NONE")]
 
-        super().__init__(placeholder="Choose an aircraft type...", min_values=1, max_values=1, options=options)
+        super().__init__(placeholder="Choose an aircraft...", min_values=1, max_values=1, options=options)
 
     async def callback(self, interaction: discord.Interaction):
         if self.values[0] == "NONE":
@@ -88,7 +88,7 @@ async def confirm_delete_depot(interaction: discord.Interaction, airfield_id: in
         if not current or current["status"] != "ACTIVE":
             raise FormError("That depot was already deleted.")
         AirfieldRepository.delete_airfield(airfield_id)
-        return "Depot deleted. Its thread has been locked and archived."
+        return f"Depot **{depot['name']}** deleted. Its thread has been locked and archived."
 
     async def done(confirm_interaction: discord.Interaction):
         if depot["thread_id"]:
@@ -111,9 +111,9 @@ class DepotSelect(FacilitySelect):
         self.action = action
         super().__init__(
             AirfieldRepository.get_airfields(),
-            placeholder="Choose an airfield depot...",
+            placeholder="Choose a depot...",
             empty_label="No depots available",
-            empty_message="There are no depots available.",
+            empty_message="There are no depots in the active war yet.",
         )
 
     async def on_pick(self, interaction: discord.Interaction, airfield_id: int):
@@ -122,13 +122,13 @@ class DepotSelect(FacilitySelect):
                 await Responder(interaction).send("No aircraft types are configured.")
                 return
             await Responder(interaction).send(
-                "Select the aircraft type whose stock count you want to fix:",
+                "Select the aircraft whose stock count you want to fix:",
                 view=FixStockAircraftView(airfield_id),
             )
         elif self.action == "view_details":
             depot = AirfieldRepository.get_depot_by_id(airfield_id)
             stock = AirfieldRepository.get_stock_summary(airfield_id)
-            stock_str = "\n".join([f"• **{s['plane_type']}**: {s['count']}" for s in stock]) or "No planes registered in stock."
+            stock_str = "\n".join([f"• **{s['plane_type']}**: {s['count']}" for s in stock]) or "No aircraft registered in stock."
             await Responder(interaction).send(
                 f"**{depot['name']}**\n"
                 f"Location: **{depot['location']}**\n\n"
@@ -158,7 +158,7 @@ class DestinationSelect(ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         if self.values[0] == "NONE":
-            await Responder(interaction).send("There are no depots available.")
+            await Responder(interaction).send("There are no depots in the active war yet.")
             return
         await finish_flight(interaction, "Returned", int(self.values[0]))
 

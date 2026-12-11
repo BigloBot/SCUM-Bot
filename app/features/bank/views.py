@@ -12,7 +12,7 @@ from app.features.bank.permissions import can_use_bank
 from app.features.bank.repository import BankRepository
 
 
-class CreateStockpileModal(FacilityModal, title="Add Officer Stockpile"):
+class CreateStockpileModal(FacilityModal, title="Create Stockpile"):
     noun = "stockpile"
     name_label = "Stockpile Name"
     name_placeholder = "e.g. Officer Reserve"
@@ -26,14 +26,14 @@ class CreateStockpileModal(FacilityModal, title="Add Officer Stockpile"):
         # Refresh the single unified stockpile board message
         await sync_stockpile_board(interaction.guild)
 
-        await Responder(interaction).send(f"Stockpile **{name}** added. Use Update Stock to enter how much it holds.")
+        await Responder(interaction).send(f"Stockpile **{name}** created. Location: **{location}**. Use **Update Stock** to enter how much it holds.")
 
 
 class UpdateStockModal(BaseModal):
     """One field per tracked material, pre-filled with the current amount. Whatever is entered becomes the new total."""
 
     def __init__(self, stockpile_id: int, stockpile_name: str, balances: dict[str, int]):
-        super().__init__(title=clip(f"Update {stockpile_name}", MAX_MODAL_TITLE))
+        super().__init__(title=clip(f"Update Stock: {stockpile_name}", MAX_MODAL_TITLE))
         self.stockpile_id = stockpile_id
         self.fields_by_resource: dict[str, ui.TextInput] = {}
         for label, amount in list(balances.items())[:MAX_MODAL_INPUTS]:
@@ -130,11 +130,11 @@ class BankControlView(BaseView):
         await Responder(interaction).send("You don't have permission to use these controls.")
         return False
 
-    @ui.button(label="Add Stockpile", style=discord.ButtonStyle.green, custom_id="bank:add_stockpile")
+    @ui.button(label="Create Stockpile", style=discord.ButtonStyle.primary, custom_id="bank:add_stockpile")
     async def add_stockpile(self, interaction: discord.Interaction, button: ui.Button):
         await interaction.response.send_modal(CreateStockpileModal())
 
-    @ui.button(label="Update Stock", style=discord.ButtonStyle.primary, custom_id="bank:update_stock")
+    @ui.button(label="Update Stock", style=discord.ButtonStyle.green, custom_id="bank:update_stock")
     async def update_stock(self, interaction: discord.Interaction, button: ui.Button):
         view = BaseView()
         view.add_item(StockpileSelect("update"))

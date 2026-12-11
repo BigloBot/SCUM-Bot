@@ -71,11 +71,11 @@ class DepotManagementView(BaseView):
         )
 
     # Row 1: depot and stock management, ending with the destructive button.
-    @ui.button(label="Create Depot", style=discord.ButtonStyle.green, custom_id="scum:create_depot", row=1)
+    @ui.button(label="Create Depot", style=discord.ButtonStyle.primary, custom_id="scum:create_depot", row=1)
     async def create_depot(self, interaction: discord.Interaction, button: ui.Button):
         await interaction.response.send_modal(CreateDepotModal())
 
-    @ui.button(label="Add Stock", style=discord.ButtonStyle.primary, custom_id="scum:add_stock", row=1)
+    @ui.button(label="Add Stock", style=discord.ButtonStyle.green, custom_id="scum:add_stock", row=1)
     async def add_stock(self, interaction: discord.Interaction, button: ui.Button):
         await open_add_stock(interaction)
 

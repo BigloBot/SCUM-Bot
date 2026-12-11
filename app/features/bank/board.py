@@ -16,7 +16,7 @@ def build_controls_embed() -> discord.Embed:
         title="Bank Control Panel",
         description=(
             f"Active war: **War {war}**\n\n"
-            "Add officer stockpiles and keep their rare material counts up to date. "
+            "Create officer stockpiles and keep their rare material counts up to date. "
             "All active stockpiles are summarized in the board below. "
             "Replies are only visible to you."
         ),
@@ -46,7 +46,7 @@ def build_board_embed() -> discord.Embed:
     )
 
     if not active_stockpiles:
-        embed.description = "No active stockpiles for this war yet. Use the **Add Stockpile** button above to create one."
+        embed.description = "No active stockpiles for this war yet. Use the **Create Stockpile** button above to create one."
         return embed
 
     for stockpile in active_stockpiles:

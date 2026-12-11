@@ -1,4 +1,4 @@
-"""One-popup versions of the two most used airfield actions: taking an aircraft out and submitting planes."""
+"""One-popup versions of the two most used airfield actions: taking an aircraft out and adding stock."""
 import discord
 from discord import ui
 
@@ -53,7 +53,7 @@ def aircraft_type_options(*, show_stock: bool) -> list[discord.SelectOption]:
 async def _can_open(interaction: discord.Interaction) -> bool:
     """The popup needs a depot and an aircraft type to choose from; say so instead of opening an empty one."""
     if not AirfieldRepository.get_airfields():
-        await Responder(interaction).send("There are no depots in the active war yet. Create one first.")
+        await Responder(interaction).send("There are no depots in the active war yet. Use **Create Depot** first.")
         return False
     if not AirfieldRepository.get_aircraft_types():
         await Responder(interaction).send("No aircraft types are configured.")
@@ -120,9 +120,9 @@ class AddStockModal(BaseModal, title="Add Stock"):
         self.depot = ui.Select(placeholder="Choose a depot...", options=depot_options(show_stock=False))
         self.aircraft = ui.Select(placeholder="Choose an aircraft...", options=aircraft_type_options(show_stock=False))
         self.source = ui.Select(
-            placeholder="How was it acquired?", options=[discord.SelectOption(label=s) for s in STOCK_SOURCES])
+            placeholder="Choose a source...", options=[discord.SelectOption(label=s) for s in STOCK_SOURCES])
         self.quantity = ui.Select(
-            placeholder="How many?",
+            placeholder="Choose a quantity...",
             options=[
                 discord.SelectOption(label=str(n), default=(n == 1)) for n in range(1, MAX_STOCK_QUANTITY + 1)
             ],
@@ -140,7 +140,7 @@ class AddStockModal(BaseModal, title="Add Stock"):
         quantity = int(self.quantity.values[0])
 
         if not add_stock(airfield_id, plane_type, str(interaction.user.id), source, quantity):
-            await Responder(interaction).send("That depot is no longer active in the current war.")
+            await Responder(interaction).send("That depot no longer exists.")
             return
         depot = AirfieldRepository.get_depot_by_id(airfield_id)
         where = f" at **{depot['name']}**" if depot else ""

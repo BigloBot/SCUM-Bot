@@ -4,7 +4,7 @@ A Discord bot that tracks SCUM's aircraft, flights, kills and officer stockpiles
 
 ## Features
 
-- **Aircraft depots:** manage plane stock per airfield, with an activity log thread for each depot
+- **Aircraft depots:** manage aircraft stock per airfield, with an activity log thread for each depot
 - **Flights and kills:** check aircraft out and back in, and report kills
 - **Stats:** top killers, busiest pilots and aircraft production per war
 - **Officer bank:** track Rare Metal and Rare Alloy across stockpiles
