@@ -11,6 +11,7 @@ from app.features.airfield.views.depot.flight import MISSION_PRESETS, checkout_a
 from app.features.airfield.dashboard import refresh_controls
 from app.features.airfield.views.depot.modals import (
     CustomMissionModal,
+    FixStockCountModal,
     add_stock,
     log_stock_added,
     stock_added_text,
@@ -44,15 +45,11 @@ class MissionSelectView(BaseView):
 
 def aircraft_options(airfield_id: int) -> list[discord.SelectOption]:
     """One option per configured aircraft, each showing how many are in this depot's stockpile."""
-    stock = {s["plane_type"]: s["count"] for s in AirfieldRepository.get_stock_summary(airfield_id)}
+    stock = AirfieldRepository.get_stock_summary(airfield_id)
 
     options = []
     for aircraft in AirfieldRepository.get_aircraft_types():
-        # Stock stored under the older "Name (Role)" label still counts toward the plane.
-        count = sum(
-            n for stored, n in stock.items()
-            if stored == aircraft.label or stored.startswith(f"{aircraft.label} (")
-        )
+        count = _aircraft_stock_count(stock, aircraft.label)
         stock_text = f"{count} in stockpile" if count > 0 else "None registered in stockpile"
         options.append(discord.SelectOption(
             label=aircraft.label,
@@ -60,6 +57,14 @@ def aircraft_options(airfield_id: int) -> list[discord.SelectOption]:
             description=clip(f"{aircraft.description} · {stock_text}", MAX_OPTION_DESCRIPTION),
         ))
     return options
+
+
+def _aircraft_stock_count(stock: list, plane_type: str) -> int:
+    """Include older aircraft labels that stored a role in parentheses."""
+    return sum(
+        row["count"] for row in stock
+        if row["plane_type"] == plane_type or row["plane_type"].startswith(f"{plane_type} (")
+    )
 
 
 class AircraftSelect(ui.Select):
@@ -88,10 +93,26 @@ class CheckoutAircraftSelect(AircraftSelect):
         await Responder(interaction).send(f"Select the mission for **{plane_type}**:", view=view)
 
 
+class FixStockAircraftSelect(AircraftSelect):
+    async def on_pick(self, interaction: discord.Interaction, plane_type: str):
+        current_count = _aircraft_stock_count(
+            AirfieldRepository.get_stock_summary(self.airfield_id), plane_type
+        )
+        await interaction.response.send_modal(
+            FixStockCountModal(self.airfield_id, plane_type, current_count)
+        )
+
+
 class PlaneSelectView(BaseView):
     def __init__(self, airfield_id: int):
         super().__init__(timeout=180)
         self.add_item(CheckoutAircraftSelect(airfield_id))
+
+
+class FixStockAircraftView(BaseView):
+    def __init__(self, airfield_id: int):
+        super().__init__(timeout=180)
+        self.add_item(FixStockAircraftSelect(airfield_id))
 
 
 def build_stock_form(airfield_id: int) -> FormView:
@@ -140,6 +161,14 @@ class DepotSelect(FacilitySelect):
                 "Add aircraft stock - choose the aircraft, where it is from and how many, then press Add Stock:",
                 view=build_stock_form(airfield_id),
                 delete_after=STOCK_FORM_SECONDS
+            )
+        elif self.action == "fix_stock":
+            if not AirfieldRepository.get_aircraft_types():
+                await Responder(interaction).send("No aircraft types are configured.")
+                return
+            await Responder(interaction).send(
+                "Select the aircraft type whose stock count you want to fix:",
+                view=FixStockAircraftView(airfield_id),
             )
         elif self.action == "view_details":
             depot = AirfieldRepository.get_depot_by_id(airfield_id)

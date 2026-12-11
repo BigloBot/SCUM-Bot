@@ -6,6 +6,7 @@ from app.core.database import db
 # Where stock came from, chosen when adding it. Stored as-is in plane_instances.source.
 STOCK_SOURCES = ("Produced", "Purchased", "Other")
 DEFAULT_STOCK_SOURCE = "Other"
+STOCK_ADJUSTMENT_USER = "STOCK_ADJUSTMENT"
 
 
 class AirfieldRepository:
@@ -96,6 +97,47 @@ class AirfieldRepository:
                 (war_number, airfield_id, plane_type, user_id, source)
             )
             return True
+
+    @staticmethod
+    def set_stock_count(airfield_id: int, plane_type: str, count: int) -> int | None:
+        """Corrects a depot's in-stock count; returns the previous count, or None if the depot is inactive."""
+        if count < 0:
+            raise ValueError("stock count cannot be negative")
+
+        war_number = settings.get_active_war()
+        with db.begin() as conn:
+            airfield_id = AirfieldRepository._active_depot_id(conn, airfield_id, war_number)
+            if airfield_id is None:
+                return None
+
+            rows = conn.exec_driver_sql(
+                """
+                SELECT id FROM plane_instances
+                WHERE war_number = ? AND airfield_id = ? AND status = 'IN_STOCK'
+                  AND (plane_type = ? OR plane_type LIKE ? || ' (%')
+                ORDER BY id
+                """,
+                (war_number, airfield_id, plane_type, plane_type)
+            ).mappings().fetchall()
+            current_count = len(rows)
+
+            if count < current_count:
+                for row in rows[count:]:
+                    conn.exec_driver_sql(
+                        "UPDATE plane_instances SET status = 'STOCK_ADJUSTED' WHERE id = ?",
+                        (row["id"],)
+                    )
+            elif count > current_count:
+                for _ in range(count - current_count):
+                    conn.exec_driver_sql(
+                        """
+                        INSERT INTO plane_instances
+                            (war_number, airfield_id, plane_type, added_by, status, source)
+                        VALUES (?, ?, ?, ?, 'IN_STOCK', ?)
+                        """,
+                        (war_number, airfield_id, plane_type, STOCK_ADJUSTMENT_USER, DEFAULT_STOCK_SOURCE)
+                    )
+            return current_count
 
     @staticmethod
     def get_available_planes(airfield_id: int):
@@ -419,9 +461,8 @@ class AirfieldRepository:
             pilots[row["user_id"]]["deaths"] = row["deaths"]
         return list(pilots.values())
 
-    # added_by values that are not a pilot adding stock: aircraft that came back from a flight, and
-    # aircraft checked out that were never registered in stock.
-    _NOT_PRODUCTION = ("RETURNED", "UNREGISTERED")
+    # added_by values that are not a pilot adding stock: returned, unregistered, or count-adjusted aircraft.
+    _NOT_PRODUCTION = ("RETURNED", "UNREGISTERED", STOCK_ADJUSTMENT_USER)
 
     @staticmethod
     def get_production_stats(war_number: int = None, producer_limit: int = 10, source: str | None = None) -> dict:
@@ -439,12 +480,13 @@ class AirfieldRepository:
         if source is not None and source not in STOCK_SOURCES:
             raise ValueError(f"source must be one of {', '.join(STOCK_SOURCES)}")
         not_production = AirfieldRepository._NOT_PRODUCTION
+        excluded_producers = ", ".join("?" for _ in not_production)
         source_sql = "COALESCE(source, ?)"
         with db.connect() as conn:
             by_type = conn.exec_driver_sql(
                 f"""
                 SELECT plane_type, COUNT(*) AS count FROM plane_instances
-                WHERE war_number = ? AND added_by NOT IN (?, ?) AND (? IS NULL OR {source_sql} = ?)
+                WHERE war_number = ? AND added_by NOT IN ({excluded_producers}) AND (? IS NULL OR {source_sql} = ?)
                 GROUP BY plane_type
                 """,
                 (war_number, *not_production, source, DEFAULT_STOCK_SOURCE, source)
@@ -452,7 +494,7 @@ class AirfieldRepository:
             by_source_rows = conn.exec_driver_sql(
                 f"""
                 SELECT {source_sql} AS source, COUNT(*) AS count FROM plane_instances
-                WHERE war_number = ? AND added_by NOT IN (?, ?) AND (? IS NULL OR {source_sql} = ?)
+                WHERE war_number = ? AND added_by NOT IN ({excluded_producers}) AND (? IS NULL OR {source_sql} = ?)
                 GROUP BY {source_sql}
                 """,
                 (DEFAULT_STOCK_SOURCE, war_number, *not_production, source,
@@ -461,7 +503,7 @@ class AirfieldRepository:
             producers = conn.exec_driver_sql(
                 f"""
                 SELECT added_by AS user_id, COUNT(*) AS count FROM plane_instances
-                WHERE war_number = ? AND added_by NOT IN (?, ?) AND (? IS NULL OR {source_sql} = ?)
+                WHERE war_number = ? AND added_by NOT IN ({excluded_producers}) AND (? IS NULL OR {source_sql} = ?)
                 GROUP BY added_by ORDER BY count DESC, added_by LIMIT ?
                 """,
                 (war_number, *not_production, source, DEFAULT_STOCK_SOURCE, source, producer_limit)

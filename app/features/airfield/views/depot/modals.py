@@ -4,6 +4,7 @@ from app.libs.discord.responses import Responder
 from app.libs.discord.threads import create_recorded_thread
 from app.core import settings
 from app.libs.modals import BaseModal, FacilityModal
+from app.libs.views.views import AMOUNT_PATTERN
 from app.features.airfield.dashboard import refresh_controls
 from app.features.airfield.repository import DEFAULT_STOCK_SOURCE, AirfieldRepository
 from app.features.airfield.service import format_depot_thread_title, log_depot_event
@@ -59,6 +60,47 @@ async def log_stock_added(interaction: discord.Interaction, airfield_id: int, pl
         f"📦 {interaction.user.mention} has added {stock_added_text(plane_type, source, qty)} to the stockpile."
     )
     await refresh_controls(interaction.guild)
+
+
+class FixStockCountModal(BaseModal, title="Fix Aircraft Count"):
+    def __init__(self, airfield_id: int, plane_type: str, current_count: int):
+        super().__init__()
+        self.airfield_id = airfield_id
+        self.plane_type = plane_type
+        self.count = ui.TextInput(
+            label="Correct stock count (0 or higher)",
+            default=str(current_count),
+            required=True,
+            max_length=9,
+        )
+        self.add_item(self.count)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        raw_count = self.count.value.strip()
+        if not AMOUNT_PATTERN.fullmatch(raw_count):
+            await Responder(interaction).send("The stock count must be a whole number, 0 or higher.")
+            return
+
+        count = int(raw_count)
+        previous_count = AirfieldRepository.set_stock_count(self.airfield_id, self.plane_type, count)
+        if previous_count is None:
+            await Responder(interaction).send("That depot is no longer active in the current war.")
+            return
+
+        depot = AirfieldRepository.get_depot_by_id(self.airfield_id)
+        depot_name = depot["name"] if depot else "the selected depot"
+        await Responder(interaction).send(
+            f"Fixed **{self.plane_type}** stock at **{depot_name}**: {previous_count} → {count}."
+        )
+        logged = await log_depot_event(
+            interaction.guild,
+            self.airfield_id,
+            f"🛠️ {interaction.user.mention} fixed the **{self.plane_type}** stock count "
+            f"from **{previous_count}** to **{count}**."
+        )
+        await refresh_controls(interaction.guild)
+        if not logged:
+            await Responder(interaction).send("Stock was fixed, but the depot thread could not be updated.")
 
 
 class CustomMissionModal(BaseModal, title="Check Out Aircraft - Custom Mission"):

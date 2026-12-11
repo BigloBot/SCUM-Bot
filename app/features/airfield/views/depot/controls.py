@@ -77,6 +77,12 @@ class DepotManagementView(BaseView):
         view.add_item(DepotSelect("add_stock"))
         await Responder(interaction).send("Select aircraft depot:", view=view)
 
+    @ui.button(label="Fix Stock", style=discord.ButtonStyle.secondary, custom_id="scum:fix_stock", row=1)
+    async def fix_stock(self, interaction: discord.Interaction, button: ui.Button):
+        view = BaseView()
+        view.add_item(DepotSelect("fix_stock"))
+        await Responder(interaction).send("Select the depot whose aircraft stock you want to fix:", view=view)
+
     @ui.button(label="View Depots", style=discord.ButtonStyle.secondary, custom_id="scum:view_depots", row=1)
     async def view_depots(self, interaction: discord.Interaction, button: ui.Button):
         view = BaseView()
