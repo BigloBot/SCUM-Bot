@@ -3,3 +3,4 @@ python-dotenv
 yoyo-migrations
 pydantic
 PyYAML
+sqlalchemy
