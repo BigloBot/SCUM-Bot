@@ -53,6 +53,10 @@ docker compose logs -f bot
 
 Database migrations run automatically on startup. Data is stored in `data/bot.db`.
 
+**Windows:** if startup fails with a `'charmap' codec can't decode` error, run Python in UTF-8 mode: `PYTHONUTF8=1 python main.py` (Git Bash) or `$env:PYTHONUTF8=1; python main.py` (PowerShell).
+
+If your computer sleeps or loses its connection, the bot may log a `getaddrinfo failed` warning. That is harmless, and the bot reconnects on its own.
+
 ### 4. Set up your server
 
 Run these in Discord:
