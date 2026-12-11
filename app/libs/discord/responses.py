@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 INTERNAL_ERROR = "An internal error occurred. Please try again"
 
-DEFAULT_AUTO_DELETE_SECONDS = 60.0
+DEFAULT_AUTO_DELETE_SECONDS = 30.0
 
 _background_tasks: set[asyncio.Task] = set()
 
