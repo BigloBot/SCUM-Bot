@@ -340,6 +340,18 @@ class AirfieldRepository:
         return report_id
 
     @staticmethod
+    def has_kill_reports(war_number: int = None) -> bool:
+        """True if any kill has been reported in the war (the active war by default)."""
+        if war_number is None:
+            war_number = settings.get_active_war()
+        with db.connect() as conn:
+            row = conn.exec_driver_sql(
+                "SELECT 1 FROM kill_reports r JOIN kill_report_items i ON i.report_id = r.id WHERE r.war_number = ? LIMIT 1",
+                (war_number,)
+            ).fetchone()
+        return row is not None
+
+    @staticmethod
     def get_pilot_kill_entries(user_id: str, war_number: int = None, limit: int = 25):
         """A pilot's kill report entries for a war (one row per report and kill type), newest first."""
         if war_number is None:

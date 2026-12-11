@@ -6,6 +6,7 @@ from app.libs.discord.responses import Responder
 from app.features.airfield.permissions import can_use_airfield
 from app.features.airfield.views.kills.admin import open_kill_fix
 from app.features.airfield.views.kills.reporting import open_kill_report
+from app.features.airfield.repository import AirfieldRepository
 from app.libs.views.views import BaseView
 
 
@@ -14,6 +15,11 @@ class KillBoardView(BaseView):
 
     def __init__(self):
         super().__init__(timeout=None)
+        # Built fresh every time the board is refreshed, so Fix Kills follows whether there is anything to fix.
+        if not AirfieldRepository.has_kill_reports():
+            for item in self.children:
+                if isinstance(item, ui.Button) and item.custom_id == "scum:fix_kills":
+                    item.disabled = True
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if can_use_airfield(interaction.user):

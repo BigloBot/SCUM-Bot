@@ -10,6 +10,8 @@ from app.core.config import config
 from app.features.airfield.dashboard import refresh_kill_board
 from app.features.airfield.repository import AirfieldRepository
 from app.libs.modals import BaseModal
+from app.libs.views.confirm import ConfirmView
+from app.libs.views.forms import FormError
 from app.libs.views.views import BaseView
 
 logger = logging.getLogger(__name__)
@@ -69,12 +71,24 @@ class KillEntryActionView(BaseView):
         if not is_admin(interaction.user):
             await Responder(interaction).send("Only admins can correct kill reports.")
             return
-        if not AirfieldRepository.delete_kill_entry(self.report_id, self.kill_type):
-            await Responder(interaction).send("That kill report no longer exists.")
-            return
-        logger.info("%s deleted kill report %s (%s, pilot %s)", interaction.user.id, self.report_id, self.kill_type, self.user_id)
-        await Responder(interaction).send(f"Deleted **{self.current}x {_type_label(self.kill_type)}** from <@{self.user_id}>'s reports.")
-        await refresh_kill_board(interaction.guild)
+        report_id, kill_type, user_id, current = self.report_id, self.kill_type, self.user_id, self.current
+        summary = f"**{current}x {_type_label(kill_type)}**"
+
+        async def delete(confirm_interaction: discord.Interaction) -> str:
+            if not is_admin(confirm_interaction.user):
+                raise FormError("Only admins can correct kill reports.")
+            if not AirfieldRepository.delete_kill_entry(report_id, kill_type):
+                raise FormError("That kill report no longer exists.")
+            logger.info("%s deleted kill report %s (%s, pilot %s)", confirm_interaction.user.id, report_id, kill_type, user_id)
+            return f"Deleted {summary} from <@{user_id}>'s reports."
+
+        async def done(confirm_interaction: discord.Interaction):
+            await refresh_kill_board(confirm_interaction.guild)
+
+        await Responder(interaction).send(
+            f"Delete {summary} from <@{user_id}>'s reports? This can't be undone.",
+            view=ConfirmView(delete, confirm_label="Delete report", done=done),
+        )
 
 
 class KillEntrySelect(ui.Select):
