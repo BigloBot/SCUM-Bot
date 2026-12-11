@@ -11,7 +11,7 @@ from app.libs.discord.limits import MAX_OPTION_DESCRIPTION, MAX_OPTION_LABEL, MA
 from app.libs.discord.responses import Responder
 from app.libs.modals import BaseModal
 
-MAX_STOCK_QUANTITY = 5  # the most aircraft one Submit Plane popup can add
+MAX_STOCK_QUANTITY = 5  # the most aircraft one Add Stock popup can add
 MAX_MISSION_LENGTH = 200
 OTHER_MISSION = "Other"
 
@@ -112,7 +112,7 @@ class TakeOutModal(BaseModal, title="Take Out Aircraft"):
         await checkout_and_log(interaction, airfield_id, plane_type, mission)
 
 
-class AddStockModal(BaseModal, title="Submit Plane"):
+class AddStockModal(BaseModal, title="Add Stock"):
     """Depot, aircraft, where it came from and how many, in one popup."""
 
     def __init__(self):

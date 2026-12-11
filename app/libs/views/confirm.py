@@ -41,8 +41,8 @@ class ConfirmView(BaseView):
         confirm.callback = self._on_confirm
         cancel = ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
         cancel.callback = self._on_cancel
+        self.add_item(cancel)  # the safe choice first, the destructive one last
         self.add_item(confirm)
-        self.add_item(cancel)
 
     async def _on_confirm(self, interaction: discord.Interaction):
         # A double click must not run the action (and its logging) twice.

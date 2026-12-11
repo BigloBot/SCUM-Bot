@@ -130,17 +130,17 @@ class BankControlView(BaseView):
         await Responder(interaction).send("You don't have permission to use these controls.")
         return False
 
-    @ui.button(label="Add Stockpile", style=discord.ButtonStyle.green, custom_id="bank:add_stockpile")
+    @ui.button(label="Add Stockpile", style=discord.ButtonStyle.green, custom_id="bank:add_stockpile", row=0)
     async def add_stockpile(self, interaction: discord.Interaction, button: ui.Button):
         await interaction.response.send_modal(CreateStockpileModal())
 
-    @ui.button(label="Update Stock", style=discord.ButtonStyle.primary, custom_id="bank:update_stock")
+    @ui.button(label="Update Stock", style=discord.ButtonStyle.primary, custom_id="bank:update_stock", row=0)
     async def update_stock(self, interaction: discord.Interaction, button: ui.Button):
         view = BaseView()
         view.add_item(StockpileSelect("update"))
         await Responder(interaction).send("Select the stockpile to update:", view=view)
 
-    @ui.button(label="Delete Stockpile", style=discord.ButtonStyle.danger, custom_id="bank:delete_stockpile")
+    @ui.button(label="Delete Stockpile", style=discord.ButtonStyle.danger, custom_id="bank:delete_stockpile", row=1)
     async def delete_stockpile(self, interaction: discord.Interaction, button: ui.Button):
         view = BaseView()
         view.add_item(StockpileSelect("delete"))

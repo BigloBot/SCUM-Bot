@@ -70,11 +70,14 @@ class DepotManagementView(BaseView):
             view=FlightReturnStatusView(active_flight)
         )
 
-    @ui.button(label="Create Depot", style=discord.ButtonStyle.secondary, custom_id="scum:create_depot", row=1)
-    async def create_depot(self, interaction: discord.Interaction, button: ui.Button):
-        await interaction.response.send_modal(CreateDepotModal())
+    # Row 1: looking at and changing what is in the depots.
+    @ui.button(label="View Depots", style=discord.ButtonStyle.secondary, custom_id="scum:view_depots", row=1)
+    async def view_depots(self, interaction: discord.Interaction, button: ui.Button):
+        view = BaseView()
+        view.add_item(DepotSelect("view_details"))
+        await Responder(interaction).send("Select the depot to view:", view=view)
 
-    @ui.button(label="Submit Plane", style=discord.ButtonStyle.secondary, custom_id="scum:add_stock", row=1)
+    @ui.button(label="Add Stock", style=discord.ButtonStyle.secondary, custom_id="scum:add_stock", row=1)
     async def add_stock(self, interaction: discord.Interaction, button: ui.Button):
         await open_add_stock(interaction)
 
@@ -84,13 +87,12 @@ class DepotManagementView(BaseView):
         view.add_item(DepotSelect("fix_stock"))
         await Responder(interaction).send("Select the depot whose aircraft stock you want to fix:", view=view)
 
-    @ui.button(label="View Depots", style=discord.ButtonStyle.secondary, custom_id="scum:view_depots", row=1)
-    async def view_depots(self, interaction: discord.Interaction, button: ui.Button):
-        view = BaseView()
-        view.add_item(DepotSelect("view_details"))
-        await Responder(interaction).send("Select the depot to view:", view=view)
+    # Row 2: managing the depots themselves, with the destructive button last and away from the everyday ones.
+    @ui.button(label="Create Depot", style=discord.ButtonStyle.secondary, custom_id="scum:create_depot", row=2)
+    async def create_depot(self, interaction: discord.Interaction, button: ui.Button):
+        await interaction.response.send_modal(CreateDepotModal())
 
-    @ui.button(label="Delete Depot", style=discord.ButtonStyle.danger, custom_id="scum:delete_depot", row=1)
+    @ui.button(label="Delete Depot", style=discord.ButtonStyle.danger, custom_id="scum:delete_depot", row=2)
     async def delete_depot(self, interaction: discord.Interaction, button: ui.Button):
         view = BaseView()
         view.add_item(DepotSelect("delete"))

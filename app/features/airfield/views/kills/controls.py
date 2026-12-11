@@ -27,7 +27,7 @@ class KillBoardView(BaseView):
         await Responder(interaction).send("You don't have permission to use these controls.")
         return False
 
-    @ui.button(label="Report Kills", style=discord.ButtonStyle.secondary, custom_id="scum:report_kills")
+    @ui.button(label="Report Kills", style=discord.ButtonStyle.green, custom_id="scum:report_kills")
     async def report_kills(self, interaction: discord.Interaction, button: ui.Button):
         await open_kill_report(interaction)
 
