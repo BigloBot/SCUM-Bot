@@ -8,10 +8,7 @@ from app.libs.views.views import AMOUNT_PATTERN
 from app.features.airfield.dashboard import refresh_controls
 from app.features.airfield.repository import DEFAULT_STOCK_SOURCE, AirfieldRepository
 from app.features.airfield.service import format_depot_thread_title, log_depot_event
-from app.features.airfield.views.depot.flight import (
-    checkout_and_log,
-    finish_flight,
-)
+from app.features.airfield.views.depot.flight import finish_flight
 
 class CreateDepotModal(FacilityModal, title="Create Airfield Depot"):
     noun = "depot"
@@ -101,18 +98,6 @@ class FixStockCountModal(BaseModal, title="Fix Aircraft Count"):
         await refresh_controls(interaction.guild)
         if not logged:
             await Responder(interaction).send("Stock was fixed, but the depot thread could not be updated.")
-
-
-class CustomMissionModal(BaseModal, title="Check Out Aircraft - Custom Mission"):
-    usecase = ui.TextInput(label="Flight Purpose / Operation Details", placeholder="Describe custom operation...", required=True, style=discord.TextStyle.paragraph)
-
-    def __init__(self, airfield_id: int, plane_type: str):
-        super().__init__()
-        self.airfield_id = airfield_id
-        self.plane_type = plane_type
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await checkout_and_log(interaction, self.airfield_id, self.plane_type, self.usecase.value.strip())
 
 
 MAX_CAUSE_LENGTH = 300

@@ -1,46 +1,16 @@
 import discord
 from discord import ui
 from app.libs.discord.responses import Responder
-from app.libs.views.forms import FormAction, FormError, FormField, FormView, simple_options
+from app.libs.views.confirm import ConfirmView
+from app.libs.views.forms import FormError
 from app.libs.content.text import clip
 from app.libs.discord.limits import MAX_OPTION_DESCRIPTION, MAX_OPTION_LABEL, MAX_SELECT_OPTIONS
 from app.libs.views.views import BaseView, FacilitySelect
-from app.features.airfield.repository import STOCK_SOURCES, AirfieldRepository
+from app.features.airfield.repository import AirfieldRepository
 from app.libs.discord.threads import update_thread_state, send_thread_message
-from app.features.airfield.views.depot.flight import MISSION_PRESETS, checkout_and_log, finish_flight
+from app.features.airfield.views.depot.flight import finish_flight
 from app.features.airfield.dashboard import refresh_controls
-from app.features.airfield.views.depot.modals import (
-    CustomMissionModal,
-    FixStockCountModal,
-    add_stock,
-    log_stock_added,
-    stock_added_text,
-)
-
-MAX_STOCK_QUANTITY = 5  # the most aircraft one Add Stock submission can add
-STOCK_FORM_SECONDS = 300  # longer than the usual 30s reply: people take a moment to fill in three dropdowns
-
-
-class MissionSelect(ui.Select):
-    def __init__(self, airfield_id: int, plane_type: str):
-        self.airfield_id = airfield_id
-        self.plane_type = plane_type
-
-        options = [discord.SelectOption(label=m) for m in MISSION_PRESETS]
-        super().__init__(placeholder="Select mission / operation type...", min_values=1, max_values=1, options=options)
-
-    async def callback(self, interaction: discord.Interaction):
-        mission = self.values[0]
-        if mission == "Other":
-            await interaction.response.send_modal(CustomMissionModal(self.airfield_id, self.plane_type))
-        else:
-            await checkout_and_log(interaction, self.airfield_id, self.plane_type, mission)
-
-
-class MissionSelectView(BaseView):
-    def __init__(self, airfield_id: int, plane_type: str):
-        super().__init__(timeout=180)
-        self.add_item(MissionSelect(airfield_id, plane_type))
+from app.features.airfield.views.depot.modals import FixStockCountModal
 
 
 def aircraft_options(airfield_id: int) -> list[discord.SelectOption]:
@@ -87,12 +57,6 @@ class AircraftSelect(ui.Select):
         raise NotImplementedError
 
 
-class CheckoutAircraftSelect(AircraftSelect):
-    async def on_pick(self, interaction: discord.Interaction, plane_type: str):
-        view = MissionSelectView(self.airfield_id, plane_type)
-        await Responder(interaction).send(f"Select the mission for **{plane_type}**:", view=view)
-
-
 class FixStockAircraftSelect(AircraftSelect):
     async def on_pick(self, interaction: discord.Interaction, plane_type: str):
         current_count = _aircraft_stock_count(
@@ -103,42 +67,42 @@ class FixStockAircraftSelect(AircraftSelect):
         )
 
 
-class PlaneSelectView(BaseView):
-    def __init__(self, airfield_id: int):
-        super().__init__(timeout=180)
-        self.add_item(CheckoutAircraftSelect(airfield_id))
-
-
 class FixStockAircraftView(BaseView):
     def __init__(self, airfield_id: int):
         super().__init__(timeout=180)
         self.add_item(FixStockAircraftSelect(airfield_id))
 
 
-def build_stock_form(airfield_id: int) -> FormView:
-    """Adding stock in one message: aircraft, source and quantity dropdowns, then Add Stock to save."""
+async def confirm_delete_depot(interaction: discord.Interaction, airfield_id: int):
+    """Asks before deleting a depot; the delete itself happens only when the person confirms."""
+    depot = AirfieldRepository.get_depot_by_id(airfield_id)
+    if not depot or depot["status"] != "ACTIVE":
+        await Responder(interaction).send("That depot no longer exists.")
+        return
 
-    async def submit(interaction: discord.Interaction, values: dict) -> str:
-        if not add_stock(airfield_id, values["plane_type"], str(interaction.user.id), values["source"], values["quantity"]):
-            raise FormError("That depot is no longer active in the current war.")
-        return f"Added {stock_added_text(values['plane_type'], values['source'], values['quantity'])} to the stockpile."
+    held = sum(row["count"] for row in AirfieldRepository.get_stock_summary(airfield_id))
+    holds = f" It currently holds **{held}** aircraft." if held else ""
 
-    async def done(interaction: discord.Interaction, values: dict):
-        await log_stock_added(interaction, airfield_id, values["plane_type"], values["source"], values["quantity"])
+    async def delete(confirm_interaction: discord.Interaction) -> str:
+        current = AirfieldRepository.get_depot_by_id(airfield_id)
+        if not current or current["status"] != "ACTIVE":
+            raise FormError("That depot was already deleted.")
+        AirfieldRepository.delete_airfield(airfield_id)
+        return "Depot deleted. Its thread has been locked and archived."
 
-    return FormView(
-        [
-            FormField("plane_type", "an aircraft", "Choose an aircraft type...", aircraft_options(airfield_id)),
-            FormField("source", "where the stock is from (produced, purchased or other)",
-                      "How was it acquired?", simple_options(STOCK_SOURCES)),
-            FormField("quantity", "a quantity", "How many?", simple_options(range(1, MAX_STOCK_QUANTITY + 1)),
-                      default="1", convert=int),
-        ],
-        submit=submit,
-        submit_label="Add Stock",
-        submit_emoji="📦",
-        done=done,
-        timeout=STOCK_FORM_SECONDS,
+    async def done(confirm_interaction: discord.Interaction):
+        if depot["thread_id"]:
+            await send_thread_message(
+                confirm_interaction.guild, depot["thread_id"],
+                f"🗑️ {confirm_interaction.user.mention} has deleted this depot. This thread is now locked."
+            )
+            await update_thread_state(confirm_interaction.guild, depot["thread_id"], False, "Depot deleted")
+        await refresh_controls(confirm_interaction.guild)
+
+    await Responder(interaction).send(
+        f"Delete depot **{depot['name']}** ({depot['location']})?{holds}\n"
+        "Its thread will be locked and archived and it will leave the panel. Its history is kept for reports.",
+        view=ConfirmView(delete, confirm_label="Delete depot", done=done),
     )
 
 
@@ -153,16 +117,7 @@ class DepotSelect(FacilitySelect):
         )
 
     async def on_pick(self, interaction: discord.Interaction, airfield_id: int):
-        if self.action == "add_stock":
-            if not AirfieldRepository.get_aircraft_types():
-                await Responder(interaction).send("No aircraft types are configured.")
-                return
-            await Responder(interaction).send(
-                "Add aircraft stock - choose the aircraft, where it is from and how many, then press Add Stock:",
-                view=build_stock_form(airfield_id),
-                delete_after=STOCK_FORM_SECONDS
-            )
-        elif self.action == "fix_stock":
+        if self.action == "fix_stock":
             if not AirfieldRepository.get_aircraft_types():
                 await Responder(interaction).send("No aircraft types are configured.")
                 return
@@ -180,19 +135,7 @@ class DepotSelect(FacilitySelect):
                 f"**Stock Inventory:**\n{stock_str}"
             )
         elif self.action == "delete":
-            depot = AirfieldRepository.get_depot_by_id(airfield_id)
-            AirfieldRepository.delete_airfield(airfield_id)
-            await Responder(interaction).send("Depot deleted. Its thread has been locked and archived.")
-            if depot and depot["thread_id"]:
-                await send_thread_message(
-                    interaction.guild, depot["thread_id"],
-                    f"🗑️ {interaction.user.mention} has deleted this depot. This thread is now locked."
-                )
-                await update_thread_state(interaction.guild, depot["thread_id"], False, "Depot deleted")
-            await refresh_controls(interaction.guild)
-        elif self.action == "flight":
-            view = PlaneSelectView(airfield_id)
-            await Responder(interaction).send("Select the aircraft type you are taking out:", view=view)
+            await confirm_delete_depot(interaction, airfield_id)
 
 
 class DestinationSelect(ui.Select):
@@ -224,6 +167,3 @@ class DestinationSelectView(BaseView):
     def __init__(self, source_airfield_id: int):
         super().__init__(timeout=180)
         self.add_item(DestinationSelect(source_airfield_id))
-
-
-

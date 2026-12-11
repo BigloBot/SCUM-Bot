@@ -4,6 +4,8 @@ from app.libs.content.text import clip
 from app.libs.discord.limits import MAX_INPUT_LABEL, MAX_MODAL_INPUTS, MAX_MODAL_TITLE
 from app.libs.discord.responses import Responder
 from app.libs.modals import BaseModal, FacilityModal
+from app.libs.views.confirm import ConfirmView
+from app.libs.views.forms import FormError
 from app.libs.views.views import AMOUNT_PATTERN, BaseView, FacilitySelect
 from app.features.bank.board import sync_stockpile_board  # Updated to sync the unified board
 from app.features.bank.permissions import can_use_bank
@@ -64,6 +66,28 @@ class UpdateStockModal(BaseModal):
             await Responder(interaction).send("No changes. Those are already the current amounts.")
 
 
+async def confirm_delete_stockpile(interaction: discord.Interaction, stockpile):
+    """Asks before deleting a stockpile; the delete itself happens only when the person confirms."""
+    stockpile_id = stockpile["id"]
+    name = stockpile["name"]
+
+    async def delete(confirm_interaction: discord.Interaction) -> str:
+        current = BankRepository.get_stockpile(stockpile_id)
+        if not current or current["status"] != "ACTIVE":
+            raise FormError("That stockpile was already deleted.")
+        BankRepository.delete_stockpile(stockpile_id)
+        return f"Stockpile **{name}** deleted. Its history is kept for reports."
+
+    async def done(confirm_interaction: discord.Interaction):
+        # Refresh the single unified stockpile board message to remove it
+        await sync_stockpile_board(confirm_interaction.guild)
+
+    await Responder(interaction).send(
+        f"Delete stockpile **{name}** ({stockpile['location']})? It will leave the board. Its history is kept for reports.",
+        view=ConfirmView(delete, confirm_label="Delete stockpile", done=done),
+    )
+
+
 class StockpileSelect(FacilitySelect):
     def __init__(self, action: str):
         self.action = action
@@ -84,15 +108,7 @@ class StockpileSelect(FacilitySelect):
             balances, _ = BankRepository.get_summary(stockpile["id"])
             await interaction.response.send_modal(UpdateStockModal(stockpile["id"], stockpile["name"], balances))
         elif self.action == "delete":
-            await interaction.response.defer(ephemeral=True)
-            BankRepository.delete_stockpile(stockpile["id"])
-
-            # Refresh the single unified stockpile board message to remove it
-            await sync_stockpile_board(interaction.guild)
-
-            await Responder(interaction).send(
-                f"Stockpile **{stockpile['name']}** deleted. Its history is kept for reports."
-            )
+            await confirm_delete_stockpile(interaction, stockpile)
 
 
 class BankControlView(BaseView):
@@ -102,6 +118,11 @@ class BankControlView(BaseView):
     """
     def __init__(self):
         super().__init__(timeout=None)
+        # Built fresh every time the panel is refreshed, so these follow whether any stockpile exists.
+        if not BankRepository.get_stockpiles():
+            for item in self.children:
+                if isinstance(item, ui.Button) and item.custom_id in ("bank:update_stock", "bank:delete_stockpile"):
+                    item.disabled = True
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if can_use_bank(interaction.user):

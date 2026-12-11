@@ -7,6 +7,8 @@ from app.libs.discord.limits import MAX_OPTION_DESCRIPTION, MAX_OPTION_LABEL, MA
 from app.libs.discord.responses import Responder
 from app.features.airfield.dashboard import refresh_kill_board
 from app.features.airfield.repository import AirfieldRepository
+from app.libs.views.confirm import ConfirmView
+from app.libs.views.forms import FormError
 from app.libs.views.views import BaseView
 MAX_KILLS_PER_REPORT = 5  # a Discord dropdown holds at most 25 options
 
@@ -69,21 +71,28 @@ class KillCountSelect(ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         count = int(self.values[0])
-        try:
-            report_id = AirfieldRepository.add_kill_report(
-                str(interaction.user.id), {self.kill_type.key: count}, self.flight_id
-            )
-        except ValueError:
-            await Responder(interaction).send("That flight is no longer available. Start a new kill report to choose again.")
-            return
-        if report_id is None:
-            await Responder(interaction).send("Nothing was recorded.")
-            return
+        kill_type, flight_id = self.kill_type, self.flight_id
+        summary = f"**{count}x {kill_type.label}**"
+
+        async def record(confirm_interaction: discord.Interaction):
+            try:
+                report_id = AirfieldRepository.add_kill_report(
+                    str(confirm_interaction.user.id), {kill_type.key: count}, flight_id
+                )
+            except ValueError:
+                raise FormError("That flight is no longer available. Start a new kill report to choose again.")
+            if report_id is None:
+                raise FormError("Nothing was recorded.")
+            return f"Recorded {summary}.", ReportAnotherView()
+
+        async def done(confirm_interaction: discord.Interaction):
+            await refresh_kill_board(confirm_interaction.guild)
+
+        # Nothing is saved until the pilot confirms, so a mis-click on the count dropdown costs nothing.
         await Responder(interaction).send(
-            f"Recorded **{count}x {self.kill_type.label}**.",
-            view=ReportAnotherView(), delete_after=60,
+            f"Record {summary} on the kill board?",
+            view=ConfirmView(record, confirm_label="Record kills", confirm_style=discord.ButtonStyle.green, done=done),
         )
-        await refresh_kill_board(interaction.guild)
 
 
 class ReportAnotherView(BaseView):
