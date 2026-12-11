@@ -1,4 +1,4 @@
-"""Kill-report interaction flow."""
+"""Kill-report interaction flow: one popup with the aircraft, the count and (when there is a choice) the flight."""
 import discord
 from discord import ui
 
@@ -7,92 +7,76 @@ from app.libs.discord.limits import MAX_OPTION_DESCRIPTION, MAX_OPTION_LABEL, MA
 from app.libs.discord.responses import Responder
 from app.features.airfield.dashboard import refresh_kill_board
 from app.features.airfield.repository import AirfieldRepository
-from app.libs.views.confirm import ConfirmView
-from app.libs.views.forms import FormError
+from app.libs.modals import BaseModal
 from app.libs.views.views import BaseView
+
 MAX_KILLS_PER_REPORT = 5  # a Discord dropdown holds at most 25 options
+PREVIOUS_FLIGHT = "previous"
+CUSTOM_KILL = "custom"
 
 
-async def open_kill_type_selection(interaction: discord.Interaction, flight_id: int | None):
-    kill_types = AirfieldRepository.get_kill_types()
-    if not kill_types:
-        await Responder(interaction).send("No kill types are configured.")
-        return
-    view = BaseView(timeout=180)
-    view.add_item(KillTypeSelect(kill_types, flight_id))
-    await Responder(interaction).send("Which aircraft did you shoot down?", view=view)
+class KillReportModal(BaseModal, title="Report Kills"):
+    """
+    With an active flight the kills are recorded against it. With only a finished flight the pilot chooses between
+    that flight and a custom kill (no flight). With neither, it is a custom kill and the flight question is left out.
+    """
 
-
-class KillReportFlightChoiceView(BaseView):
-    """Lets a pilot without an active flight choose a completed flight or an unbound report."""
-
-    def __init__(self, previous_flight):
-        super().__init__(timeout=180)
-        self.previous_flight_id = previous_flight["id"]
-
-    @ui.button(label="Previous Flight", style=discord.ButtonStyle.primary)
-    async def previous_flight(self, interaction: discord.Interaction, button: ui.Button):
-        await open_kill_type_selection(interaction, self.previous_flight_id)
-
-    @ui.button(label="Custom Kill", style=discord.ButtonStyle.secondary)
-    async def custom_kill(self, interaction: discord.Interaction, button: ui.Button):
-        await open_kill_type_selection(interaction, None)
-
-
-class KillTypeSelect(ui.Select):
-    """Step 1 of reporting kills: which aircraft was shot down."""
-
-    def __init__(self, kill_types, flight_id: int | None):
+    def __init__(self, kill_types, active_flight, previous_flight):
+        super().__init__()
         self.kill_types = {t.key: t for t in kill_types}
-        self.flight_id = flight_id
-        options = [
-            discord.SelectOption(
-                label=clip(t.label, MAX_OPTION_LABEL), value=t.key, description=clip(t.description, MAX_OPTION_DESCRIPTION)
-            )
-            for t in list(kill_types)[:MAX_SELECT_OPTIONS]
-        ]
-        super().__init__(placeholder="Choose the aircraft you shot down...", min_values=1, max_values=1, options=options)
+        self.active_flight_id = active_flight["id"] if active_flight else None
+        self.previous_flight_id = previous_flight["id"] if previous_flight else None
 
-    async def callback(self, interaction: discord.Interaction):
-        kill_type = self.kill_types[self.values[0]]
-        view = BaseView(timeout=180)
-        view.add_item(KillCountSelect(kill_type, self.flight_id))
-        await Responder(interaction).send(f"How many **{kill_type.label}** were shot down?", view=view)
-
-
-class KillCountSelect(ui.Select):
-    """Step 2: how many kills to record against the selected flight or custom report."""
-
-    def __init__(self, kill_type, flight_id: int | None):
-        self.kill_type = kill_type
-        self.flight_id = flight_id
-        options = [discord.SelectOption(label=str(n), value=str(n)) for n in range(1, MAX_KILLS_PER_REPORT + 1)]
-        super().__init__(placeholder="Choose how many...", min_values=1, max_values=1, options=options)
-
-    async def callback(self, interaction: discord.Interaction):
-        count = int(self.values[0])
-        kill_type, flight_id = self.kill_type, self.flight_id
-        summary = f"**{count}x {kill_type.label}**"
-
-        async def record(confirm_interaction: discord.Interaction):
-            try:
-                report_id = AirfieldRepository.add_kill_report(
-                    str(confirm_interaction.user.id), {kill_type.key: count}, flight_id
+        self.aircraft = ui.Select(
+            placeholder="Choose the aircraft you shot down...",
+            options=[
+                discord.SelectOption(
+                    label=clip(t.label, MAX_OPTION_LABEL), value=t.key, description=clip(t.description, MAX_OPTION_DESCRIPTION)
                 )
-            except ValueError:
-                raise FormError("That flight is no longer available. Start a new kill report to choose again.")
-            if report_id is None:
-                raise FormError("Nothing was recorded.")
-            return f"Recorded {summary}.", ReportAnotherView()
-
-        async def done(confirm_interaction: discord.Interaction):
-            await refresh_kill_board(confirm_interaction.guild)
-
-        # Nothing is saved until the pilot confirms, so a mis-click on the count dropdown costs nothing.
-        await Responder(interaction).send(
-            f"Record {summary} on the kill board?",
-            view=ConfirmView(record, confirm_label="Record kills", confirm_style=discord.ButtonStyle.green, done=done),
+                for t in list(kill_types)[:MAX_SELECT_OPTIONS]
+            ],
         )
+        self.count = ui.Select(
+            placeholder="How many?",
+            options=[discord.SelectOption(label=str(n), default=(n == 1)) for n in range(1, MAX_KILLS_PER_REPORT + 1)],
+        )
+
+        note = f"Recorded against your active {active_flight['plane_type']} flight." if active_flight else None
+        self.add_item(ui.Label(text="Aircraft shot down", description=note, component=self.aircraft))
+        self.add_item(ui.Label(text="How many", component=self.count))
+
+        self.flight = None
+        if not active_flight and previous_flight:
+            self.flight = ui.Select(options=[
+                discord.SelectOption(
+                    label=clip(f"Previous flight: {previous_flight['plane_type']} ({previous_flight['status']})", MAX_OPTION_LABEL),
+                    value=PREVIOUS_FLIGHT, default=True,
+                ),
+                discord.SelectOption(label="Custom kill (no flight)", value=CUSTOM_KILL),
+            ])
+            self.add_item(ui.Label(text="Flight", component=self.flight))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        kill_type = self.kill_types[self.aircraft.values[0]]
+        count = int(self.count.values[0])
+
+        flight_id = self.active_flight_id
+        if flight_id is None and self.flight is not None and self.flight.values[0] == PREVIOUS_FLIGHT:
+            flight_id = self.previous_flight_id
+
+        try:
+            report_id = AirfieldRepository.add_kill_report(str(interaction.user.id), {kill_type.key: count}, flight_id)
+        except ValueError:
+            await Responder(interaction).send("That flight is no longer available. Press **Report Kills** to try again.")
+            return
+        if report_id is None:
+            await Responder(interaction).send("Nothing was recorded.")
+            return
+        await Responder(interaction).send(
+            f"Recorded **{count}x {kill_type.label}**.",
+            view=ReportAnotherView(), delete_after=60,
+        )
+        await refresh_kill_board(interaction.guild)
 
 
 class ReportAnotherView(BaseView):
@@ -105,20 +89,13 @@ class ReportAnotherView(BaseView):
 
 
 async def open_kill_report(interaction: discord.Interaction):
-    """Bind a report to an active flight, or let the pilot choose their latest flight or a custom report."""
+    """Opens the report popup, bound to the pilot's active flight or latest finished one where there is one."""
+    kill_types = AirfieldRepository.get_kill_types()
+    if not kill_types:
+        await Responder(interaction).send("No kill types are configured.")
+        return
+
     user_id = str(interaction.user.id)
     active_flight = AirfieldRepository.get_user_active_flight_in_war(user_id)
-    if active_flight:
-        await open_kill_type_selection(interaction, active_flight["id"])
-        return
-
-    previous_flight = AirfieldRepository.get_user_latest_completed_flight(user_id)
-    if previous_flight:
-        await Responder(interaction).send(
-            f"No active flight. Report kills against your previous **{previous_flight['plane_type']}** "
-            f"flight ({previous_flight['status']}), or record a custom kill?",
-            view=KillReportFlightChoiceView(previous_flight),
-        )
-        return
-
-    await open_kill_type_selection(interaction, None)
+    previous_flight = None if active_flight else AirfieldRepository.get_user_latest_completed_flight(user_id)
+    await interaction.response.send_modal(KillReportModal(kill_types, active_flight, previous_flight))
