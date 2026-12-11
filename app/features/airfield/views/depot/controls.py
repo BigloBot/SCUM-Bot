@@ -70,14 +70,14 @@ class DepotManagementView(BaseView):
             view=FlightReturnStatusView(active_flight)
         )
 
-    # Row 1: looking at and changing what is in the depots.
+    # Row 1: looking at and changing what is in the depots. Add Stock is green: it is used all the time.
     @ui.button(label="View Depots", style=discord.ButtonStyle.secondary, custom_id="scum:view_depots", row=1)
     async def view_depots(self, interaction: discord.Interaction, button: ui.Button):
         view = BaseView()
         view.add_item(DepotSelect("view_details"))
         await Responder(interaction).send("Select the depot to view:", view=view)
 
-    @ui.button(label="Add Stock", style=discord.ButtonStyle.secondary, custom_id="scum:add_stock", row=1)
+    @ui.button(label="Add Stock", style=discord.ButtonStyle.green, custom_id="scum:add_stock", row=1)
     async def add_stock(self, interaction: discord.Interaction, button: ui.Button):
         await open_add_stock(interaction)
 
